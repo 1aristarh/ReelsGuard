@@ -61,6 +61,7 @@ class ReelsGuardService : AccessibilityService() {
      */
     private fun exitReels(root: AccessibilityNodeInfo, pkg: String, now: Long) {
         if (now - lastExitAt < EXIT_GAP_MS) return // the last attempt is still animating
+        if (pkg == INSTAGRAM && homeTabSelected(root) && !instagramViewerOpen(root)) return
         lastExitAt = now
         // Full-screen viewer opened from the feed/profile/DM: Back returns to where it was opened,
         // a sideways swipe would do something else there. On the Reels tab, swipe first.
@@ -85,9 +86,20 @@ class ReelsGuardService : AccessibilityService() {
     private fun instagramTabOpen(root: AccessibilityNodeInfo) =
         root.findAccessibilityNodeInfosByViewId("com.instagram.android:id/clips_tab").any { it.isSelected }
 
-    /** The full-screen reel viewer (opened from the feed, a profile or a DM). Inline feed reels don't have it. */
-    private fun instagramViewerOpen(root: AccessibilityNodeInfo) =
-        root.findAccessibilityNodeInfosByViewId("com.instagram.android:id/clips_viewer_view_pager").isNotEmpty()
+    /**
+     * The full-screen reel viewer (opened from a DM or a profile). Instagram keeps the viewer's pager
+     * attached under the main tabs and under ordinary post pages too, so the pager alone means nothing:
+     * the real viewer is the one that shows its own action bar title. Stories never count.
+     */
+    private fun instagramViewerOpen(root: AccessibilityNodeInfo): Boolean {
+        if (root.findAccessibilityNodeInfosByViewId("$INSTAGRAM:id/clips_viewer_view_pager").isEmpty()) return false
+        if (root.findAccessibilityNodeInfosByViewId("$INSTAGRAM:id/reel_viewer_root").isNotEmpty()) return false
+        return root.findAccessibilityNodeInfosByViewId("$INSTAGRAM:id/clips_viewer_action_bar_title").isNotEmpty()
+    }
+
+    /** Safety net: never act (tapping Home on Home refreshes the feed) while the Home tab is selected. */
+    private fun homeTabSelected(root: AccessibilityNodeInfo) =
+        root.findAccessibilityNodeInfosByViewId("$INSTAGRAM:id/feed_tab").any { it.isSelected }
 
     /** Taps Instagram's Home tab so the user lands on the feed without leaving the app. */
     private fun tapHomeTab(root: AccessibilityNodeInfo): Boolean {
