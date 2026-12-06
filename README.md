@@ -2,7 +2,7 @@
 
 Android app that limits Instagram Reels, YouTube Shorts and TikTok. It watches the screen with an
 accessibility service, counts the time you spend on Reels/Shorts, and when time is up it swipes or
-goes back out of Reels (Instagram: swipe left, so you stay in the app).
+goes back out of Reels. Instagram: the Reels tab and the full-screen reel viewer (also from DMs) count, but reels inline in the Home feed and Stories don't; on the tab it swipes (from the viewer it goes Back), falls back to tapping the Home tab, and never closes the app. TikTok: closes the app.
 
 ## Features
 - **Setup first:** a guided setup (mode, limits, passes, permission, review) ends with a press-and-hold approval that locks your settings. The guard does nothing until you approve it.

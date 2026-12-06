@@ -48,7 +48,7 @@ class ReelsGuardService : AccessibilityService() {
         val blocked = timer.onReelsVisible(now)
         Store.save(this, timer)
         if (blocked) {
-            exitReels(root.packageName?.toString().orEmpty(), now)
+            exitReels(root, root.packageName?.toString().orEmpty(), now)
             return false
         }
         return true
@@ -59,10 +59,14 @@ class ReelsGuardService : AccessibilityService() {
      * (swipe -> back -> home) if the previous attempt left them on Reels. Only runs while a
      * Reels/Shorts surface is actually on screen, so the rest of the app is left alone.
      */
-    private fun exitReels(pkg: String, now: Long) {
+    private fun exitReels(root: AccessibilityNodeInfo, pkg: String, now: Long) {
         if (now - lastExitAt < EXIT_GAP_MS) return // the last attempt is still animating
         lastExitAt = now
-        val plan = EXIT_PLANS[pkg] ?: listOf(Exit.HOME)
+        // Full-screen viewer opened from the feed/profile/DM: Back returns to where it was opened,
+        // a sideways swipe would do something else there. On the Reels tab, swipe first.
+        val plan = if (pkg == INSTAGRAM && !instagramTabOpen(root))
+            listOf(Exit.BACK, Exit.HOME_TAB, Exit.BACK, Exit.HOME_TAB)
+        else EXIT_PLANS[pkg] ?: listOf(Exit.HOME)
         val step = plan[minOf(exitStep, plan.size - 1)]
         if (exitStep == 0) {
             val msg = if (timer.blockAll) "Reels are blocked" else "Reels time is up"
@@ -74,7 +78,35 @@ class ReelsGuardService : AccessibilityService() {
             Exit.SWIPE_RIGHT -> swipe(left = false)
             Exit.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
             Exit.HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
+            Exit.HOME_TAB -> if (!tapHomeTab(root)) performGlobalAction(GLOBAL_ACTION_BACK)
         }
+    }
+
+    private fun instagramTabOpen(root: AccessibilityNodeInfo) =
+        root.findAccessibilityNodeInfosByViewId("com.instagram.android:id/clips_tab").any { it.isSelected }
+
+    /** The full-screen reel viewer (opened from the feed, a profile or a DM). Inline feed reels don't have it. */
+    private fun instagramViewerOpen(root: AccessibilityNodeInfo) =
+        root.findAccessibilityNodeInfosByViewId("com.instagram.android:id/clips_viewer_view_pager").isNotEmpty()
+
+    /** Taps Instagram's Home tab so the user lands on the feed without leaving the app. */
+    private fun tapHomeTab(root: AccessibilityNodeInfo): Boolean {
+        val node = root.findAccessibilityNodeInfosByViewId("com.instagram.android:id/feed_tab").firstOrNull()
+            ?: findHomeTabByDesc(root)
+            ?: return false
+        var n: AccessibilityNodeInfo? = node
+        while (n != null && !n.isClickable) n = n.parent
+        return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+    }
+
+    private fun findHomeTabByDesc(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (n.contentDescription?.toString()?.startsWith("Home", ignoreCase = true) == true &&
+            n.viewIdResourceName?.contains("tab") == true) return n
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            findHomeTabByDesc(c)?.let { return it }
+        }
+        return null
     }
 
     private fun swipe(left: Boolean) {
@@ -88,13 +120,19 @@ class ReelsGuardService : AccessibilityService() {
         dispatchGesture(g, null, null)
     }
 
-    private enum class Exit { SWIPE_LEFT, SWIPE_RIGHT, BACK, HOME }
+    private enum class Exit { SWIPE_LEFT, SWIPE_RIGHT, BACK, HOME, HOME_TAB }
 
     /** Returns the matched surface's name (for display), or null if this isn't Reels/Shorts. */
     private fun onReels(root: AccessibilityNodeInfo): String? {
         val pkg = root.packageName?.toString() ?: return null
         val app = APP_NAMES[pkg] ?: pkg
         if (pkg in TIKTOK) return app
+        // Instagram: only the Reels tab itself. The clips_* container IDs also appear for reels in
+        // the home feed and for stories, so they must not count as "on Reels".
+        if (pkg == INSTAGRAM) {
+            val open = instagramTabOpen(root) || instagramViewerOpen(root)
+            return if (open) app else null
+        }
         // 1) known view IDs
         for (id in IDS[pkg].orEmpty()) {
             if (root.findAccessibilityNodeInfosByViewId(id).isNotEmpty()) return app
@@ -106,7 +144,6 @@ class ReelsGuardService : AccessibilityService() {
     }
 
     private fun selectedTab(n: AccessibilityNodeInfo, labels: Set<String>): Boolean {
-        if (n.isSelected && n.viewIdResourceName == "com.instagram.android:id/clips_tab") return true
         if (n.isSelected) {
             val t = n.text?.toString() ?: n.contentDescription?.toString()
             if (t != null && labels.any { t.equals(it, ignoreCase = true) }) return true
@@ -126,13 +163,15 @@ class ReelsGuardService : AccessibilityService() {
     }
 
     companion object {
+        private const val INSTAGRAM = "com.instagram.android"
         private const val TICK_MS = 5_000L
         private const val EXIT_GAP_MS = 1_500L
         // How to leave Reels per app, tried in order (the last step repeats). Update if an app changes.
         // Instagram: swiping left leaves the Reels tab but stays in the app. TikTok has no non-Reels
         // surface to go back to, and YouTube Shorts exits with Back, so those fall back accordingly.
         private val EXIT_PLANS = mapOf(
-            "com.instagram.android" to listOf(Exit.SWIPE_LEFT, Exit.BACK, Exit.HOME),
+            // Instagram is never closed: swipe, then tap the Home tab, then Back, then Home tab again.
+            INSTAGRAM to listOf(Exit.SWIPE_LEFT, Exit.HOME_TAB, Exit.BACK, Exit.HOME_TAB),
             "com.google.android.youtube" to listOf(Exit.BACK, Exit.HOME),
             "com.zhiliaoapp.musically" to listOf(Exit.HOME),
             "com.ss.android.ugc.trill" to listOf(Exit.HOME),
@@ -151,11 +190,6 @@ class ReelsGuardService : AccessibilityService() {
                 "com.google.android.youtube:id/reel_recycler",
                 "com.google.android.youtube:id/reel_player_page_container",
                 "com.google.android.youtube:id/shorts_container",
-            ),
-            "com.instagram.android" to listOf(
-                "com.instagram.android:id/clips_viewer_view_pager",
-                "com.instagram.android:id/clips_video_container",
-                "com.instagram.android:id/clips_swipe_refresh_container",
             ),
         )
     }
