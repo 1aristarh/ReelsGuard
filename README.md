@@ -14,7 +14,7 @@ goes back out of Reels. Instagram: the Reels tab and the full-screen reel viewer
 - Settings sit behind the gear in the top right corner. The main screen shows only the timer and your daily total.
 
 ## Install
-1. Download `ReelsGuard-1.1.0.apk` from the [latest release](../../releases/latest) and open it (allow installing from your browser/files app if asked).
+1. Download `ReelsGuard-1.1.1.apk` from the [latest release](../../releases/latest) and open it (allow installing from your browser/files app if asked).
 2. Open ReelsGuard and tap **Guard is off** to open Accessibility settings, then enable **ReelsGuard**.
 3. Android may grey the switch out for sideloaded apps: in Settings > Apps > ReelsGuard > menu (three dots) tap **Allow restricted settings**, then try again.
 
